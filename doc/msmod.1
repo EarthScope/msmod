@@ -1,4 +1,4 @@
-.TH MSMOD 1 2025/07/22
+.TH MSMOD 1 2026/05/09
 .SH NAME
 miniSEED Modifier - perform stream-based miniSEED modifications
 
@@ -24,7 +24,7 @@ also change the offsets to any included blockettes if they were not
 packed in tight sequence, the order of the blockettes will be
 preserved.
 
-When a input file is full SEED including both SEED headers and data
+When a input file is full miniSEED including both miniSEED headers and data
 records all of the headers will be skipped and completely unprocessed.
 
 .SH OPTIONS
@@ -120,6 +120,71 @@ are included in the SEED manual documentation for Blockette 1000.
 Chanage the Blockette 1001 timing quality field, valid values are 0 to
 100 percent.  Further description is included in the SEED manual
 documentation for Blockette 1001.
+
+.IP "--cc CCFILENAME"
+Apply clock correction using parameters from CCFILENAME. The option sets
+the time correction and modifies the start time in every record according
+to a clock drift specified in the clock correction input file. The clock correction
+input file format is described in a section below.
+
+Any existing time correction value is replaced.  For miniSEED 2 records the
+correction is stored in the fixed header time correction field and bit 1 of
+the activity flags is set to indicate it has been applied; for miniSEED 3
+records it is stored in the \fI/FDSN/Time/Correction\fP extra header.
+
+Clock correction activity is logged to standard error.  For each
+modified miniSEED record, the following information is logged in the columns:
+.nf
+	       RecNo: the record number
+	       Instrument time: original instrument time (ISO8601)
+	       Corrected to reference: corrected time (ISO8601)
+	       Corrected-Instrument: corrected time minus instrument time (s)
+	       Instrument-sync_inst[0]: instrument time - instrument_time_0 (s)
+.fi
+
+.SH "Clock correction input file format"
+Clock correction input file format is:
+.nf
+\fB
+	       type: {type_value}
+	       {instrument_time_0}   {reference_time_0}
+	       {instrument_time_1}   {reference_time_1}
+	       ....
+\fP
+.fi
+
+The times in each column must monotonically increase and the
+{instrument_time}s must cover the time range of the miniSEED file(s).
+{*_time_*} format is yyyy-mm-ddTHH:MM:SS(.FFFFF)Z.
+Comment lines start with '#' and have no effect on processing.
+Possible {type value}s  are:
+.nf
+  type: \fBpiecewise_linear\fP
+	       shifts instrument_time to reference_time for each provided value,
+	       linearly interpolates in between
+  type: \fBcubic_spline\fP
+	       shifts instrument_time to reference_time for each provided value,
+	       cubic spline interpolation in between
+  type: \fBpolynomial\fP a0 a1 a2 a3...
+	       sets corrected_time = instrument_time_0 + a0 + a1*delta + a2*delta**2 + ...,
+	       where delta = instrument_time - instrument_time_0.
+               {instrument_time_n} and {reference_time_n} are used to validate results
+.fi
+
+.SH "Clock correction input file examples"
+.nf
+type: cubic_spline
+# Instrument time        Reference time
+2022-01-01T00:00:00Z     2022-01-01T00:00:00Z
+2022-06-01T00:00:00Z     2022-06-01T00:00:00.1Z
+2023-01-01T00:00:00Z     2023-01-01T00:00:01.5Z
+
+type: polynomial 0.001 3.38e-9 1.4e-15
+# Instrument time        Reference time
+2022-01-01T00:00:00Z     2022-01-01T00:00:00.001Z
+2022-07-01T00:00:00Z     2022-07-01T00:00:00.396Z
+2023-01-01T00:00:00Z     2023-01-01T00:00:01.500Z
+.fi
 
 .SH AUTHOR
 .nf

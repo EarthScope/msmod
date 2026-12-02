@@ -6,14 +6,14 @@
 
 BIN = msmod
 
-SRCS = $(BIN).c
+SRCS = $(BIN).c clockcorr.c
 OBJS = $(SRCS:.c=.o)
 
 # Required compiler parameters
 EXTRACFLAGS = -I../libmseed
 EXTRALDFLAGS = -L../libmseed
 
-LDLIBS = -lmseed
+LDLIBS = -lmseed -lm
 
 all: $(BIN)
 

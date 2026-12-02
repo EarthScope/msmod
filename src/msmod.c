@@ -46,8 +46,13 @@
 
 #include <libmseed.h>
 
+#include "clockcorr.h"
+
 #define VERSION "2.0DEV"
 #define PACKAGE "msmod"
+
+/* Return value from processmods() for a clock correction failure */
+#define CCERROR -100
 
 /* For a linked list of input files */
 typedef struct Filelink_s
@@ -56,7 +61,7 @@ typedef struct Filelink_s
   struct Filelink_s *next;
 } Filelink;
 
-static int processmods (MS3Record *msr);
+static int processmods (MS3Record *msr, int64_t recnum);
 static int processparam (int argcount, char **argvec);
 static char *getoptval (int argcount, char **argvec, int argopt);
 static void addfile (char *filename);
@@ -88,6 +93,7 @@ static double modtimecorr   = 0;
 static double modsamprate   = 0;
 static int modencoding      = -1;
 static int modtimingquality = -1;
+static ClockCorrConfig *cc_config = NULL; /* Clock correction configuration */
 
 int
 main (int argc, char **argv)
@@ -111,6 +117,8 @@ main (int argc, char **argv)
   int recordlength;
 
   int writefd = 0;
+  int64_t filerecs = 0; /* Record count in current file, for logging */
+  flag ccerror   = 0;
 
   /* Set default error message prefix */
   ms_loginit (NULL, NULL, NULL, "ERROR: ");
@@ -154,6 +162,8 @@ main (int argc, char **argv)
         flp = flp->next;
       }
     }
+
+    filerecs = 0;
 
     /* Loop over the input file */
     for (;;)
@@ -244,9 +254,17 @@ main (int argc, char **argv)
         msr3_print (msr, verbose - 1);
       }
 
+      filerecs++;
+
       /* Perform modifications to record header */
-      if (processmods (msr))
+      if ((retcode = processmods (msr, filerecs)) != 0)
       {
+        if (retcode == CCERROR)
+        {
+          fprintf (stderr, "Error processing %s: clock correction failed\n", flp->filename);
+          ccerror = 1;
+        }
+
         fprintf (stderr, "ERROR modifying:\n  ");
         msr3_print (msr, verbose - 1);
         stopflag = 1;
@@ -295,8 +313,8 @@ main (int argc, char **argv)
       totalrecs++;
     } /* End of reading records from file */
 
-    /* Print error if not EOF */
-    if (retcode != MS_ENDOFFILE)
+    /* Print error if not EOF and not a modification error */
+    if (retcode != MS_ENDOFFILE && !stopflag)
       fprintf (stderr, "Error reading %s: %s\n",
                flp->filename, ms_errorstr (retcode));
 
@@ -317,10 +335,30 @@ main (int argc, char **argv)
   if (outputfile)
     fclose (ofp);
 
+  /* Remove partial output on clock correction failure */
+  if (ccerror)
+  {
+    if (outputfile && strcmp (outputfile, "-") != 0)
+    {
+      if (unlink (outputfile) == 0)
+        fprintf (stderr, "Removed incomplete output file: %s\n", outputfile);
+      else
+        fprintf (stderr, "Cannot remove incomplete output file %s: %s\n",
+                 outputfile, strerror (errno));
+    }
+
+    if (overwriteinput)
+      fprintf (stderr, "WARNING: input file(s) may have been partially modified in-place\n");
+  }
+
   if (basicsum)
     printf ("Files: %lld, Records: %lld\n", totalfiles, totalrecs);
 
   freefilelist ();
+  free_cc_config (cc_config);
+
+  if (ccerror)
+    return 1;
 
   return 0;
 } /* End of main() */
@@ -332,10 +370,11 @@ main (int argc, char **argv)
  * field validation is done in this routine, all values are expected
  * to be valid for each given field.
  *
- * Returns 0 on success, and -1 on failure
+ * Returns 0 on success, CCERROR on clock correction failure and -1 on
+ * other failures
  ***************************************************************************/
 static int
-processmods (MS3Record *msr)
+processmods (MS3Record *msr, int64_t recnum)
 {
   int ret;
 
@@ -465,6 +504,16 @@ processmods (MS3Record *msr)
     mseh_set_number (msr, "/FDSN/Timing/Quality", &modtimingquality);
   }
 
+  /* Apply clock correction if requested, replaces any time correction */
+  if (cc_config)
+  {
+    if (process_cc (cc_config, msr, recnum))
+    {
+      ms_log (2, "Clock correction processing failed\n");
+      return CCERROR;
+    }
+  }
+
   return 0;
 } /* End of processmods() */
 
@@ -480,6 +529,7 @@ processparam (int argcount, char **argvec)
   int optind;
   char *matchpattern  = NULL;
   char *rejectpattern = NULL;
+  char *ccfilename    = NULL;
   char *tptr;
 
   /* Process all command line arguments */
@@ -579,6 +629,10 @@ processparam (int argcount, char **argvec)
     else if (strcmp (argvec[optind], "--timecorr") == 0)
     {
       modtimecorr = strtod (getoptval (argcount, argvec, optind++), NULL);
+    }
+    else if (strcmp (argvec[optind], "--cc") == 0)
+    {
+      ccfilename = getoptval (argcount, argvec, optind++);
     }
     else if (strcmp (argvec[optind], "--samprate") == 0)
     {
@@ -685,6 +739,22 @@ processparam (int argcount, char **argvec)
     {
       fprintf (stderr, "ERROR compiling reject regex: '%s'\n", rejectpattern);
     }
+  }
+
+  /* Read clock correction parameter file */
+  if (ccfilename)
+  {
+    if (verbose)
+      fprintf (stderr, "Reading clock correction parameters from %s\n", ccfilename);
+
+    if ((cc_config = read_cc_config (ccfilename)) == NULL)
+    {
+      fprintf (stderr, "ERROR reading clock correction configuration: '%s'\n", ccfilename);
+      exit (1);
+    }
+
+    if (modtimecorr)
+      fprintf (stderr, "WARNING: --cc replaces the time correction value set by --timecorr\n");
   }
 
   /* Report the program version */
@@ -928,6 +998,7 @@ usage (void)
            " --samprate sps         Change the sample rate (both nominal and actual)\n"
            " --encoding enc         Change the data encoding value (0-31)\n"
            " --timingquality %%     Change the timing quality value (0-100 percent)\n"
+           " --cc file              Apply clock correction using parameters from file\n"
            "\n"
            " ## Output options ##\n"
            " -i           Modify the input files in-place\n"
@@ -935,5 +1006,21 @@ usage (void)
            " -A format    Write all records is a custom directory/file layout (try -H)\n"
            "\n"
            " file#        Files(s) of miniSEED records for input\n"
+           "\n"
+           " ## Clock correction (--cc option) ##\n"
+           " Sets the record time correction and start time according to the\n"
+           " clock drift specified in a file with the following format:\n"
+           "\n"
+           "   type: {type_value}\n"
+           "   {instrument_time_0}   {reference_time_0}\n"
+           "   {instrument_time_1}   {reference_time_1}\n"
+           "   ...\n"
+           "\n"
+           " Possible {type_value}s:\n"
+           "   type: piecewise_linear\n"
+           "   type: cubic_spline\n"
+           "   type: polynomial a0 a1 a2 a3...\n"
+           "\n"
+           " {*_time_*} format: YYYY-MM-DDThh:mm:ss[.fffff]Z\n"
            "\n");
 } /* End of usage() */
