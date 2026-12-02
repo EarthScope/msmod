@@ -1,9 +1,9 @@
 /***************************************************************************
- * CRC-32C calculation routines, clean and simple.  Orignal file was named
+ * CRC-32C calculation routines, clean and simple.  Original file was named
  * 'crc_sw.c' and found at: https://github.com/awslabs/aws-checksums
  *
  * All copyrights and license notifications have been retained.
- * Unecessary routines have been removed for use in this code base.
+ * Unnecessary routines have been removed for use in this code base.
  ***************************************************************************/
 
 /*
@@ -328,7 +328,7 @@ static inline uint32_t s_crc_generic_align(
     size_t leading = (4 - input_alignment) & 0x3;
 
     /* Determine what's left without the leading input bytes (might be negative)*/
-    size_t remaining = *length - leading;
+    int remaining = *length - (int)leading;
 
     /* Process unaligned leading input bytes one at a time*/
     if (leading && remaining > 0) {
@@ -395,13 +395,13 @@ static uint32_t s_crc32c_sb8(const uint8_t *input, int length, uint32_t previous
  * slice-by-1, version.  Otherwise the calculation utilizes the
  * slice-by-8 optimized calculation.
  *
- * Return the CRC value on success or 0 on error.
+ * Return the CRC value, or previousCRC32C when there is no input.
  ************************************************************************/
 uint32_t
 ms_crc32c (const uint8_t* input, int length, uint32_t previousCRC32C)
 {
   if (!input || length <= 0)
-    return 0;
+    return previousCRC32C;
 
   if (ms_bigendianhost())
     return s_crc32c_no_slice(input, length, previousCRC32C);

@@ -50,7 +50,7 @@ extern "C" {
  * 7  number of samples       uint32_t     24
  * 8  CRC of record           uint32_t     28
  * 9  publication version     uint8_t      32
- * 10 length of identifer     uint8_t      33
+ * 10 length of identifier    uint8_t      33
  * 11 length of extra headers uint16_t     34
  * 12 length of data payload  uint32_t     36
  * 13 source identifier       char         40
@@ -639,6 +639,88 @@ HO8f (double value, int swapflag)
     ms_gswap8 (&value);
   }
   return value;
+}
+
+/* Host order loads from a possibly unaligned pointer */
+static inline int16_t
+HO2dP (const void *ptr, int swapflag)
+{
+  int16_t value;
+  memcpy (&value, ptr, sizeof (value));
+  return HO2d (value, swapflag);
+}
+static inline uint16_t
+HO2uP (const void *ptr, int swapflag)
+{
+  uint16_t value;
+  memcpy (&value, ptr, sizeof (value));
+  return HO2u (value, swapflag);
+}
+static inline int32_t
+HO4dP (const void *ptr, int swapflag)
+{
+  int32_t value;
+  memcpy (&value, ptr, sizeof (value));
+  return HO4d (value, swapflag);
+}
+static inline uint32_t
+HO4uP (const void *ptr, int swapflag)
+{
+  uint32_t value;
+  memcpy (&value, ptr, sizeof (value));
+  return HO4u (value, swapflag);
+}
+static inline float
+HO4fP (const void *ptr, int swapflag)
+{
+  float value;
+  memcpy (&value, ptr, sizeof (value));
+  return HO4f (value, swapflag);
+}
+static inline double
+HO8fP (const void *ptr, int swapflag)
+{
+  double value;
+  memcpy (&value, ptr, sizeof (value));
+  return HO8f (value, swapflag);
+}
+
+/* Record order stores to a possibly unaligned pointer */
+static inline void
+STORE2d (void *ptr, int16_t value, int swapflag)
+{
+  value = HO2d (value, swapflag);
+  memcpy (ptr, &value, sizeof (value));
+}
+static inline void
+STORE2u (void *ptr, uint16_t value, int swapflag)
+{
+  value = HO2u (value, swapflag);
+  memcpy (ptr, &value, sizeof (value));
+}
+static inline void
+STORE4d (void *ptr, int32_t value, int swapflag)
+{
+  value = HO4d (value, swapflag);
+  memcpy (ptr, &value, sizeof (value));
+}
+static inline void
+STORE4u (void *ptr, uint32_t value, int swapflag)
+{
+  value = HO4u (value, swapflag);
+  memcpy (ptr, &value, sizeof (value));
+}
+static inline void
+STORE4f (void *ptr, float value, int swapflag)
+{
+  value = HO4f (value, swapflag);
+  memcpy (ptr, &value, sizeof (value));
+}
+static inline void
+STORE8f (void *ptr, double value, int swapflag)
+{
+  value = HO8f (value, swapflag);
+  memcpy (ptr, &value, sizeof (value));
 }
 
 /* Macro to test for sane year and day values, used primarily to

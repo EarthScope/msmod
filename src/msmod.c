@@ -4,7 +4,19 @@
  * Opens user specified file(s), parses records, makes requested
  * modifications and writes the data back out.
  *
- * Copyright 2025 EarthScope Data Services.
+ * Copyright 2025 EarthScope Data Services
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  ***************************************************************************/
 
 /* Note to future hackers:
@@ -94,6 +106,9 @@ main (int argc, char **argv)
   long long int totalrecs  = 0;
 
   char timestring[64];
+
+  char recordbuffer[8192];
+  int recordlength;
 
   int writefd = 0;
 
@@ -229,13 +244,6 @@ main (int argc, char **argv)
         msr3_print (msr, verbose - 1);
       }
 
-      /* Revert time to uncorrected value if correction was applied during unpacking */
-      // TODO
-      //  if (msr->fsdh->time_correct != 0 && !(msr->fsdh->act_flags & 0x02))
-      //  {
-      //    msr->starttime = msr_starttime_uc (msr);
-      //  }
-
       /* Perform modifications to record header */
       if (processmods (msr))
       {
@@ -245,30 +253,26 @@ main (int argc, char **argv)
         break;
       }
 
-      /*
-      extern int msr3_pack_header3 (const MS3Record *msr, char *record, uint32_t recbuflen, int8_t verbose);
-
-      extern int msr3_pack_header2 (const MS3Record *msr, char *record, uint32_t recbuflen, int8_t verbose);
-
-      msr3_data_bounds()
-
-      // Copy payload to buffer
-      */
-
-      /* Repack header into record */
-      // TODO
-      // if (msr3_pack_header (msr, 1, verbose - 1) < 0)
-      // {
-      //   fprintf (stderr, "ERROR packing header for:\n  ");
-      //   msr3_print (msr, verbose - 1);
-      //   stopflag = 1;
-      //   break;
-      // }
+      /* Repack record */
+      if (msr->formatversion == 3)
+      {
+        recordlength = msr3_pack_header3 (msr, recordbuffer, sizeof (recordbuffer), verbose - 1);
+      }
+      else if (msr->formatversion == 2)
+      {
+        recordlength = msr3_pack_header2 (msr, recordbuffer, sizeof (recordbuffer), verbose - 1);
+      }
+      else
+      {
+        fprintf (stderr, "ERROR, unsupported format version: %d\n", msr->formatversion);
+        stopflag = 1;
+        break;
+      }
 
       /* Replace input record if specified */
       if (overwriteinput && writefd)
       {
-        if (pwrite (writefd, msr->record, msr->reclen, filepos) != msr->reclen)
+        if (pwrite (writefd, recordbuffer, msr->reclen, filepos) != msr->reclen)
         {
           fprintf (stderr, "ERROR overwriting record in %s: %s\n",
                    flp->filename, strerror (errno));
@@ -279,7 +283,7 @@ main (int argc, char **argv)
       /* Write to a single output file if specified */
       if (ofp)
       {
-        if (fwrite (msr->record, msr->reclen, 1, ofp) != 1)
+        if (fwrite (recordbuffer, recordlength, 1, ofp) != 1)
         {
           fprintf (stderr, "ERROR writing to '%s'\n", outputfile);
           stopflag = 1;
